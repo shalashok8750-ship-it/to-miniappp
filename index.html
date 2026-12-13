@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>ТО СКУД/СВН</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: var(--tg-theme-bg-color, #ffffff);
+      --text: var(--tg-theme-text-color, #000000);
+      --hint: var(--tg-theme-hint-color, #999999);
+      --btn: var(--tg-theme-button-color, #2481cc);
+      --btn-text: var(--tg-theme-button-text-color, #ffffff);
+      --secondary-bg: var(--tg-theme-secondary-bg-color, #f0f0f0);
+    }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 16px; padding-bottom: 80px; }
+    h2 { font-size: 20px; margin-bottom: 16px; text-align: center; }
+    .field { margin-bottom: 16px; }
+    label { display: block; font-size: 14px; margin-bottom: 6px; font-weight: 500; color: var(--hint); }
+    select, textarea { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--hint); background: var(--bg); color: var(--text); font-size: 16px; box-sizing: border-box; }
+    .check-item { background: var(--secondary-bg); padding: 12px; border-radius: 8px; margin-bottom: 10px; }
+    .check-item p { margin: 0 0 10px 0; font-size: 15px; }
+    .btn-group { display: flex; gap: 8px; }
+    .btn-group button { flex: 1; padding: 10px; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer; background: var(--bg); color: var(--text); border: 1px solid var(--hint); }
+    .btn-group button.active { background: var(--btn); color: var(--btn-text); border-color: var(--btn); }
+    .btn-group button[data-val="warn"].active { background: #ff9500; border-color: #ff9500; }
+    .btn-group button[data-val="na"].active { background: #8e8e93; border-color: #8e8e93; }
+    .comment-input { width: 100%; margin-top: 8px; display: none; padding: 8px; border-radius: 6px; border: 1px solid var(--hint); background: var(--bg); color: var(--text); }
+    .comment-input.show { display: block; }
+    .photo-preview { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .photo-preview img { width: 60px; height: 60px; object-fit: cover; border-radius: 6px; }
+    .submit-btn { position: fixed; bottom: 0; left: 0; right: 0; padding: 16px; background: var(--bg); border-top: 1px solid var(--secondary-bg); box-sizing: border-box; z-index: 10; }
+    .submit-btn button { width: 100%; padding: 14px; border: none; border-radius: 10px; background: var(--btn); color: var(--btn-text); font-size: 16px; font-weight: 600; cursor: pointer; }
+    .submit-btn button:disabled { opacity: 0.5; }
+    #loading { text-align: center; padding: 20px; font-size: 16px; }
+  </style>
+</head>
+<body>
+  <div id="loading">Загрузка данных...</div>
+  <div id="app" style="display: none;">
+    <h2>Плановое ТО</h2>
+    
+    <div class="field">
+      <label>Объект</label>
+      <select id="objSelect"></select>
+    </div>
+
+    <div class="field" id="typeField" style="display: none;">
+      <label>Тип ТО</label>
+      <select id="typeSelect">
+        <option value="СКУД">СКУД</option>
+        <option value="СВН">СВН</option>
+        <option value="СКУД+СВН">СКУД+СВН</option>
+      </select>
+    </div>
+
+    <div id="checklistContainer"></div>
+
+    <div class="field">
+      <label>Рекомендации по состоянию объекта</label>
+      <textarea id="recInput" rows="3" placeholder="Что сделать, сроки, риски..."></textarea>
+    </div>
+
+    <div class="field">
+      <label>Фото (2-3 шт)</label>
+      <input type="file" id="photoInput" accept="image/*" multiple style="display: none;">
+      <button onclick="document.getElementById('photoInput').click()" style="padding: 10px; border-radius: 8px; border: 1px dashed var(--hint); background: transparent; color: var(--text); width: 100%;">📷 Добавить фото</button>
+      <div class="photo-preview" id="photoPreview"></div>
+    </div>
+  </div>
+
+  <div class="submit-btn" id="submitContainer" style="display: none;">
+    <button id="submitBtn" onclick="submitReport()">Сформировать отчёт</button>
+  </div>
+
+  <script>
+    const tg = window.Telegram.WebApp;
+    tg.expand();
+    tg.MainButton.hide();
+
+   
+    const API_URL = https://script.google.com/macros/s/AKfycbyIH03PkSN55LlK43pR9eAL79afCKfp0CsxiEbZHoHpoEW1LGI3mFeD_WK7BGEdnVQO/exec;
+
+    let appData = null;
+    let answers = [];
+    let photos = [];
+
+    fetch(API_URL + "?api=1&action=data")
+      .then(res => res.json())
+      .then(data => {
+        appData = data;
+        document.getElementById('loading').style.display = 'none';
+        document.getElementById('app').style.display = 'block';
+        document.getElementById('submitContainer').style.display = 'block';
+        initObjects();
+      })
+      .catch(err => {
+        document.getElementById('loading').innerText = 'Ошибка загрузки: ' + err.message;
+      });
+
+    function initObjects() {
+      const sel = document.getElementById('objSelect');
+      appData.objects.forEach(o => {
+        const opt = document.createElement('option');
+        opt.value = o.id;
+        opt.text = `${o.id}. ${o.addr} (${o.name})`;
+        sel.appendChild(opt);
+      });
+      
+      sel.addEventListener('change', () => {
+        const objId = Number(sel.value);
+        const obj = appData.objects.find(o => o.id === objId);
+        if (!obj) return;
+        const sys = (obj.sys || 'СКУД+СВН').toUpperCase();
+        if (sys.indexOf('+') >= 0) {
+          document.getElementById('typeField').style.display = 'block';
+        } else {
+          document.getElementById('typeField').style.display = 'none';
+          document.getElementById('typeSelect').value = sys;
+        }
+        renderChecklist();
+      });
+      document.getElementById('typeSelect').addEventListener('change', renderChecklist);
+      sel.dispatchEvent(new Event('change'));
+    }
+
+    function renderChecklist() {
+      const type = document.getElementById('typeSelect').value;
+      const items = type === 'СКУД+СВН' ? appData.checks['СКУД'].concat(appData.checks['СВН']) : appData.checks[type];
+      answers = items.map(item => ({ item: item, status: '', comment: '' }));
+      const container = document.getElementById('checklistContainer');
+      container.innerHTML = '';
+      
+      answers.forEach((a, i) => {
+        const div = document.createElement('div');
+        div.className = 'check-item';
+        div.innerHTML = `
+          <p>${i + 1}. ${a.item}</p>
+          <div class="btn-group" data-idx="${i}">
+            <button data-val="ok" onclick="setStatus(${i}, 'ok')">✅ Норма</button>
+            <button data-val="warn" onclick="setStatus(${i}, 'warn')">⚠️ Замечание</button>
+            <button data-val="na" onclick="setStatus(${i}, 'na')">➖ Н/П</button>
+          </div>
+          <input type="text" class="comment-input" id="comment_${i}" placeholder="Опишите замечание..." onchange="setComment(${i}, this.value)">
+        `;
+        container.appendChild(div);
+      });
+    }
+
+    function setStatus(idx, val) {
+      answers[idx].status = val;
+      const group = document.querySelector(`.btn-group[data-idx="${idx}"]`);
+      group.querySelectorAll('button').forEach(btn => btn.classList.toggle('active', btn.dataset.val === val));
+      const comment = document.getElementById(`comment_${idx}`);
+      if (val === 'warn') {
+        comment.classList.add('show'); comment.focus();
+      } else {
+        comment.classList.remove('show'); comment.value = ''; answers[idx].comment = '';
+      }
+    }
+
+    function setComment(idx, val) { answers[idx].comment = val; }
+
+    document.getElementById('photoInput').addEventListener('change', function(e) {
+      const files = Array.from(e.target.files);
+      if (photos.length + files.length > 3) { tg.showAlert('Максимум 3 фото'); return; }
+      files.forEach(file => {
+        const reader = new FileReader();
+        reader.onload = function(ev) { photos.push(ev.target.result); renderPhotos(); };
+        reader.readAsDataURL(file);
+      });
+      this.value = '';
+    });
+
+    function renderPhotos() {
+      const preview = document.getElementById('photoPreview');
+      preview.innerHTML = '';
+      photos.forEach((p, i) => {
+        const img = document.createElement('img');
+        img.src = p;
+        img.onclick = () => { photos.splice(i, 1); renderPhotos(); };
+        preview.appendChild(img);
+      });
+    }
+
+    function submitReport() {
+      if (answers.some(a => !a.status)) { tg.showAlert('Ответьте на все пункты'); return; }
+      if (answers.some(a => a.status === 'warn' && !a.comment.trim())) { tg.showAlert('Опишите замечания'); return; }
+      if (photos.length < 2) { tg.showAlert('Добавьте хотя бы 2 фото'); return; }
+
+      const btn = document.getElementById('submitBtn');
+      btn.disabled = true; btn.innerText = 'Отправка...';
+
+      const payload = {
+        chatId: tg.initDataUnsafe.user.id,
+        objId: Number(document.getElementById('objSelect').value),
+        type: document.getElementById('typeSelect').value,
+        answers: answers.map(a => ({ item: a.item, status: a.status === 'ok' ? 'Норма' : (a.status === 'warn' ? 'Замечание' : 'Н/П'), comment: a.comment })),
+        rec: document.getElementById('recInput').value.trim(),
+        photos: photos
+      };
+
+      fetch(API_URL + "?api=1", {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+      })
+      .then(res => res.json())
+      .then(res => {
+        if (res.ok) {
+          tg.showAlert('Отчёт сформирован и отправлен в чат!', () => tg.close());
+        } else {
+          tg.showAlert('Ошибка: ' + res.error); btn.disabled = false; btn.innerText = 'Сформировать отчёт';
+        }
+      })
+      .catch(err => {
+        tg.showAlert('Ошибка сети: ' + err.message); btn.disabled = false; btn.innerText = 'Сформировать отчёт';
+      });
+    }
+  </script>
+</body>
+</html>
