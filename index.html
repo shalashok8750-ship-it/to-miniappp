@@ -86,18 +86,24 @@
     let answers = [];
     let photos = [];
 
-    fetch(API_URL + "?api=1&action=data")
-      .then(res => res.json())
-      .then(data => {
-        appData = data;
-        document.getElementById('loading').style.display = 'none';
-        document.getElementById('app').style.display = 'block';
-        document.getElementById('submitContainer').style.display = 'block';
-        initObjects();
-      })
-      .catch(err => {
-        document.getElementById('loading').innerText = 'Ошибка загрузки: ' + err.message;
-      });
+        function loadData() {
+      const script = document.createElement('script');
+      script.src = API_URL + "?api=1&action=data&callback=handleData";
+      script.onerror = function() {
+        document.getElementById('loading').innerText = 'Ошибка загрузки. Проверьте API_URL.';
+      };
+      document.body.appendChild(script);
+    }
+
+    function handleData(data) {
+      appData = data;
+      document.getElementById('loading').style.display = 'none';
+      document.getElementById('app').style.display = 'block';
+      document.getElementById('submitContainer').style.display = 'block';
+      initObjects();
+    }
+    
+    loadData();
 
     function initObjects() {
       const sel = document.getElementById('objSelect');
